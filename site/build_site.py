@@ -42,7 +42,7 @@ BASE_URL = "https://whntpdcst.com"
 
 LINKS = {
     "linkedin": "https://www.linkedin.com/in/sergei-sokolov-pm/",
-    "avi8": "https://avi8.finance/",
+    "epam": "https://www.epam.com/",
     "github": "https://github.com/sokolmask",
     "email": "podcast@whntpdcst.com",
     "rss": f"{BASE_URL}/feed.xml",
@@ -156,7 +156,7 @@ def render(out_path: Path, *, lang: str, active: str, title: str,
     person = {"@type": "Person", "@id": BASE_URL + "/#person",
               "name": "Sergei Sokolov", "alternateName": ["Sergey Sokolov", "Сергей Соколов"],
               "url": BASE_URL + "/", "sameAs": [LINKS["linkedin"], LINKS["github"]],
-              "jobTitle": "Partner, AI Architect", "affiliation": {"@type": "Organization", "name": "AVI8", "url": LINKS["avi8"]}}
+              "jobTitle": "AI Architect", "worksFor": {"@type": "Organization", "name": "EPAM Systems", "url": LINKS["epam"]}}
     structured = {"@context": "https://schema.org", "@type": "WebPage", "url": url, "name": title, "inLanguage": lang}
     if article:
         structured.update({"@type": "BlogPosting", "headline": title, "author": person,
@@ -189,7 +189,7 @@ LANDING_EN = f"""
 <p>I believe the fastest way to understand AI is to hand it real jobs.
 Everything on this domain is an experiment in exactly that: an AI-generated
 podcast, automated news digests, agents running on a small home server.
-I also work on AI service design and result validation at <a href="https://avi8.finance/">AVI8</a>, where I am Partner, AI Architect.</p>
+For the last nine years I have been at EPAM Systems; the full track record is on <a href="{LINKS['linkedin']}">LinkedIn</a>.</p>
 
 <p class="prompt">ls projects/</p>
 <ul class="plain">
@@ -224,7 +224,7 @@ LANDING_RU = f"""
 <p>Быстрее всего понять AI можно, поручив ему настоящую работу. Всё на этом
 домене — эксперимент ровно об этом: подкаст, который генерирует AI,
 автоматические новостные дайджесты, агенты на маленьком домашнем сервере.
-В <a href="https://avi8.finance/">AVI8</a> я Partner, AI Architect: проектировал AI-сервисы и валидацию результатов.</p>
+Последние девять лет я работаю в EPAM Systems — подробный послужной список в <a href="{LINKS['linkedin']}">LinkedIn</a>.</p>
 
 <p class="prompt">ls projects/</p>
 <ul class="plain">
@@ -462,12 +462,12 @@ def build() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "style.css").write_text(CSS, encoding="utf-8")
     render(OUT / "index.html", lang="en", active="home",
-           title="Sergei Sokolov | AI Architect at AVI8 | LLM projects",
-           description="Sergei (Sergey) Sokolov: AI service design and result validation at AVI8, open-source LLM pipelines and an AI-generated podcast.",
+           title="Sergei Sokolov | AI Architect | LLM projects",
+           description="Sergei (Sergey) Sokolov: AI service design and result validation, nine years at EPAM, open-source LLM pipelines and an AI-generated podcast.",
            body=LANDING_EN, alt_href="/ru/")
     render(OUT / "ru" / "index.html", lang="ru", active="home",
-           title="Сергей Соколов | AI Architect в AVI8 | LLM-проекты",
-           description="Сергей Соколов: проектирование AI-сервисов и валидация результатов в AVI8, открытый LLM-пайплайн и AI-подкаст.",
+           title="Сергей Соколов | AI Architect | LLM-проекты",
+           description="Сергей Соколов: проектирование AI-сервисов и валидация результатов, девять лет в EPAM, открытый LLM-пайплайн и AI-подкаст.",
            body=LANDING_RU, alt_href="/")
     render(OUT / "podcast" / "index.html", lang="en", active="podcast",
            title=PODCAST_STR["en"]["title"],

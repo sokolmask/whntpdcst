@@ -19,13 +19,15 @@ Blog posts are managed from the admin panel; format:
     markdown body
 """
 
+import hashlib
 import html as H
 import json
+import urllib.request
 from xml.etree import ElementTree as ET
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -48,6 +50,29 @@ LINKS = {
     "rss": f"{BASE_URL}/feed.xml",
     "apple": "https://podcasts.apple.com/podcast/id6787594775",
 }
+
+# Self-hosted Umami on the NUC (shared with simple-discipline.com); cookieless.
+# data-domains keeps local/test builds out of the stats.
+UMAMI_TAG = ('<script defer src="https://stats.simple-discipline.com/sd.js" '
+             'data-website-id="e803838a-8e5d-4e0c-b526-5e377ed8c0ae" data-domains="whntpdcst.com"></script>')
+
+# Search console ownership tokens (meta-tag method); empty = tag not rendered.
+SITE_VERIFICATION = {
+    "google-site-verification": "",
+    "yandex-verification": "",
+    "msvalidate.01": "",
+}
+
+# IndexNow (Bing, Yandex, Seznam, Naver...): key file is served from the site root.
+INDEXNOW_KEY = "3e6109dd9643cce5db178670023ffc33"
+INDEXNOW_STATE = DATA_DIR / "indexnow-state.json"
+# Ping only from the production build, never from local test builds.
+IS_PROD = DATA_DIR == Path("/opt/data/podcast") and "SITE_OUT" not in os.environ
+
+PERSON = {"@type": "Person", "@id": BASE_URL + "/#person",
+          "name": "Sergei Sokolov", "alternateName": ["Sergey Sokolov", "Сергей Соколов"],
+          "url": BASE_URL + "/", "sameAs": [LINKS["linkedin"], LINKS["github"]],
+          "jobTitle": "AI Architect", "worksFor": {"@type": "Organization", "name": "EPAM Systems", "url": LINKS["epam"]}}
 
 CSS = """
 :root {
@@ -115,6 +140,7 @@ PAGE = """<!DOCTYPE html>
 {metadata}
 <link rel="stylesheet" href="/style.css">
 <link rel="alternate" type="application/rss+xml" title="Что нового в AI" href="/feed.xml">
+{tracking}
 </head>
 <body>
 <div class="wrap">
@@ -147,22 +173,23 @@ def nav_html(lang: str, active: str, alt_href: str) -> str:
 
 
 def render(out_path: Path, *, lang: str, active: str, title: str,
-           description: str, body: str, alt_href: str, article: dict | None = None, translated: bool = True) -> None:
+           description: str, body: str, alt_href: str, article: dict | None = None, translated: bool = True,
+           main_entity: dict | None = None) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     path = "/" + out_path.relative_to(OUT).as_posix()
     if path.endswith("index.html"):
         path = path[:-10]
     url = BASE_URL + path
-    person = {"@type": "Person", "@id": BASE_URL + "/#person",
-              "name": "Sergei Sokolov", "alternateName": ["Sergey Sokolov", "Сергей Соколов"],
-              "url": BASE_URL + "/", "sameAs": [LINKS["linkedin"], LINKS["github"]],
-              "jobTitle": "AI Architect", "worksFor": {"@type": "Organization", "name": "EPAM Systems", "url": LINKS["epam"]}}
     structured = {"@context": "https://schema.org", "@type": "WebPage", "url": url, "name": title, "inLanguage": lang}
     if article:
-        structured.update({"@type": "BlogPosting", "headline": title, "author": person,
+        structured.update({"@type": "BlogPosting", "headline": title, "author": PERSON,
                            "mainEntityOfPage": url, "datePublished": article["date"],
                            "dateModified": article["updated"] or article["date"]})
-    metadata = f'<link rel="canonical" href="{H.escape(url, quote=True)}">'
+    if main_entity:
+        structured["mainEntity"] = main_entity
+    metadata = "".join(f'<meta name="{name}" content="{H.escape(token, quote=True)}">'
+                       for name, token in SITE_VERIFICATION.items() if token)
+    metadata += f'<link rel="canonical" href="{H.escape(url, quote=True)}">'
     if translated:
         other = "en" if lang == "ru" else "ru"
         metadata += f'<link rel="alternate" hreflang="{lang}" href="{H.escape(url, quote=True)}">'
@@ -173,7 +200,8 @@ def render(out_path: Path, *, lang: str, active: str, title: str,
     metadata += '<script type="application/ld+json">' + json.dumps(structured, ensure_ascii=False).replace("<", "\\u003c") + '</script>'
     out_path.write_text(PAGE.format(
         lang=lang, title=H.escape(title), description=H.escape(description),
-        nav=nav_html(lang, active, alt_href), body=body, metadata=metadata, year=datetime.now().year,
+        nav=nav_html(lang, active, alt_href), body=body, metadata=metadata, tracking=UMAMI_TAG,
+        year=datetime.now().year,
     ), encoding="utf-8")
     print(f"[site] {out_path.relative_to(OUT)}")
 
@@ -189,7 +217,7 @@ LANDING_EN = f"""
 <p>I believe the fastest way to understand AI is to hand it real jobs.
 Everything on this domain is an experiment in exactly that: an AI-generated
 podcast, automated news digests, agents running on a small home server.
-For the last nine years I have been at EPAM Systems; the full track record is on <a href="{LINKS['linkedin']}">LinkedIn</a>.</p>
+For the last nine years I have been at EPAM Systems; the full track record is on <a href="{LINKS['linkedin']}" data-umami-event="linkedin">LinkedIn</a>.</p>
 
 <p class="prompt">ls projects/</p>
 <ul class="plain">
@@ -210,9 +238,9 @@ memory, so nothing starts from a blank slate.</p>
 </ul>
 
 <p class="prompt">cat contact</p>
-<p><a href="{LINKS['github']}">github.com/sokolmask</a> ·
-<a href="{LINKS['linkedin']}">LinkedIn</a> ·
-<a href="mailto:{LINKS['email']}">{LINKS['email']}</a></p>
+<p><a href="{LINKS['github']}" data-umami-event="github">github.com/sokolmask</a> ·
+<a href="{LINKS['linkedin']}" data-umami-event="linkedin">LinkedIn</a> ·
+<a href="mailto:{LINKS['email']}" data-umami-event="email">{LINKS['email']}</a></p>
 """
 
 LANDING_RU = f"""
@@ -224,7 +252,7 @@ LANDING_RU = f"""
 <p>Быстрее всего понять AI можно, поручив ему настоящую работу. Всё на этом
 домене — эксперимент ровно об этом: подкаст, который генерирует AI,
 автоматические новостные дайджесты, агенты на маленьком домашнем сервере.
-Последние девять лет я работаю в EPAM Systems — подробный послужной список в <a href="{LINKS['linkedin']}">LinkedIn</a>.</p>
+Последние девять лет я работаю в EPAM Systems — подробный послужной список в <a href="{LINKS['linkedin']}" data-umami-event="linkedin">LinkedIn</a>.</p>
 
 <p class="prompt">ls projects/</p>
 <ul class="plain">
@@ -245,9 +273,9 @@ LANDING_RU = f"""
 </ul>
 
 <p class="prompt">cat contact</p>
-<p><a href="{LINKS['github']}">github.com/sokolmask</a> ·
-<a href="{LINKS['linkedin']}">LinkedIn</a> ·
-<a href="mailto:{LINKS['email']}">{LINKS['email']}</a></p>
+<p><a href="{LINKS['github']}" data-umami-event="github">github.com/sokolmask</a> ·
+<a href="{LINKS['linkedin']}" data-umami-event="linkedin">LinkedIn</a> ·
+<a href="mailto:{LINKS['email']}" data-umami-event="email">{LINKS['email']}</a></p>
 """
 
 
@@ -304,17 +332,48 @@ PODCAST_STR = {
 }
 
 
+# One Umami event per <audio> per page view, on the first play.
+PLAY_TRACKING = """<script>
+document.addEventListener("play", function (e) {
+  var a = e.target;
+  if (a.tagName !== "AUDIO" || a.dataset.tracked || !window.umami) return;
+  a.dataset.tracked = "1";
+  umami.track("episode-play", {episode: a.dataset.episode || a.currentSrc});
+}, true);
+</script>"""
+
+
+def podcast_series(lang: str) -> dict:
+    """schema.org PodcastSeries with the latest episodes, for the podcast page."""
+    page = BASE_URL + ("/ru/podcast/" if lang == "ru" else "/podcast/")
+    episodes = []
+    for e in episodes_from_feed()[:10]:
+        ep = {"@type": "PodcastEpisode", "name": e["title"], "datePublished": e["date"],
+              "url": BASE_URL + e["digest"] if e["digest"] else page,
+              "associatedMedia": {"@type": "MediaObject", "contentUrl": e["url"]}}
+        if e["number"]:
+            ep["episodeNumber"] = e["number"]
+        if e["duration"]:
+            ep["timeRequired"] = f"PT{e['duration']}M"
+        episodes.append(ep)
+    return {"@type": "PodcastSeries", "name": "Что нового в AI", "url": page,
+            "description": PODCAST_STR[lang]["about"], "inLanguage": "ru",
+            "webFeed": LINKS["rss"], "image": BASE_URL + "/cover.jpg",
+            "author": PERSON, "sameAs": [LINKS["apple"]], "episode": episodes}
+
+
 def podcast_body(lang: str) -> str:
     s = PODCAST_STR[lang]
-    apple = (f'<a class="btn" href="{LINKS["apple"]}">Apple Podcasts</a>' if LINKS["apple"] else "")
+    apple = (f'<a class="btn" href="{LINKS["apple"]}" data-umami-event="apple-podcasts">Apple Podcasts</a>' if LINKS["apple"] else "")
     cards = []
     for e in episodes_from_feed():
-        digest = f' · <a href="{e["digest"]}">{s["digest"]}</a>' if e["digest"] else ""
+        digest = (f' · <a href="{e["digest"]}" data-umami-event="digest" data-umami-event-episode="{H.escape(e["title"], quote=True)}">'
+                  f'{s["digest"]}</a>' if e["digest"] else "")
         dur = f" · {e['duration']} {s['min']}" if e["duration"] else ""
         cards.append(f"""<li class="card">
 <h3>{H.escape(e['title'])}</h3>
 <p class="meta">{e['date']}{dur}{digest}</p>
-<audio controls preload="none" src="{H.escape(e['url'])}"></audio>
+<audio controls preload="none" src="{H.escape(e['url'])}" data-episode="{H.escape(e['title'], quote=True)}"></audio>
 </li>""")
     eps_html = "\n".join(cards) if cards else f"<p class='meta'>{s['empty']}</p>"
     return f"""
@@ -323,14 +382,15 @@ def podcast_body(lang: str) -> str:
 <p class="tagline">{s['tagline']}</p>
 <p>{s['about']}</p>
 <p>{apple}
-<a class="btn" href="{LINKS['rss']}">RSS</a>
-<a class="btn" href="https://antennapod.org/">Android: AntennaPod</a></p>
+<a class="btn" href="{LINKS['rss']}" data-umami-event="rss">RSS</a>
+<a class="btn" href="https://antennapod.org/" data-umami-event="antennapod">Android: AntennaPod</a></p>
 <p class="meta">{s['add_by_url']} <code>{LINKS['rss']}</code></p>
 
 <p class="prompt">ls episodes/ --sort=date</p>
 <ul class="plain">
 {eps_html}
 </ul>
+{PLAY_TRACKING}
 """
 
 
@@ -437,23 +497,74 @@ def blog_pages() -> None:
 
 
 
-def discovery_files():
-    ns = "http://www.sitemaps.org/schemas/sitemap/0.9"
-    ET.register_namespace("", ns)
-    tree = ET.Element("{" + ns + "}urlset")
-    urls = set()
+def _page_fingerprints() -> dict[str, str]:
+    """URL → content hash for every page that belongs in the sitemap."""
+    pages = {}
     for page in OUT.rglob("*.html"):
         path = "/" + page.relative_to(OUT).as_posix()
-        urls.add(BASE_URL + (path[:-10] if path.endswith("index.html") else path))
+        url = BASE_URL + (path[:-10] if path.endswith("index.html") else path)
+        pages[url] = hashlib.sha256(page.read_bytes()).hexdigest()
     # Only published digests linked from the podcast feed; exclude draft artifacts.
     for episode in episodes_from_feed():
         if episode["digest"]:
-            urls.add(BASE_URL + episode["digest"])
-    for url in sorted(urls):
+            src = DATA_DIR / episode["digest"].lstrip("/")
+            pages[BASE_URL + episode["digest"]] = (
+                hashlib.sha256(src.read_bytes()).hexdigest() if src.exists() else episode["date"])
+    return pages
+
+
+def indexnow_ping(urls: list[str]) -> bool:
+    body = json.dumps({"host": BASE_URL.split("//", 1)[1], "key": INDEXNOW_KEY,
+                       "keyLocation": f"{BASE_URL}/{INDEXNOW_KEY}.txt", "urlList": urls}).encode()
+    req = urllib.request.Request("https://api.indexnow.org/indexnow", data=body,
+                                 headers={"Content-Type": "application/json; charset=utf-8"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            print(f"[site] IndexNow: {resp.status}, {len(urls)} URL")
+            return resp.status in (200, 202)
+    except Exception as e:
+        print(f"[site] IndexNow не принял пинг ({e}); повторю при следующей сборке")
+        return False
+
+
+def discovery_files():
+    """sitemap.xml with lastmod (date the page content last changed), robots.txt,
+    IndexNow key file, and an IndexNow ping for new/changed URLs (production only)."""
+    (OUT / f"{INDEXNOW_KEY}.txt").write_text(INDEXNOW_KEY, encoding="utf-8")
+    try:
+        state = json.loads(INDEXNOW_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    pages_state = state.get("pages", {})
+    today = date.today().isoformat()
+    pages = _page_fingerprints()
+    # First sighting of a dated page: use its own date instead of "today"
+    known = {BASE_URL + e["digest"]: e["date"] for e in episodes_from_feed() if e["digest"]}
+    known |= {f"{BASE_URL}/blog/{post['slug']}.html": post["updated"] or post["date"] for post in load_posts()}
+    changed = []
+    for url, fingerprint in pages.items():
+        prev = pages_state.get(url)
+        if not prev or prev["hash"] != fingerprint:
+            lastmod = today if prev else (known.get(url) or today)
+            pages_state[url] = {"hash": fingerprint, "lastmod": lastmod}
+            changed.append(url)
+    pages_state = {url: v for url, v in pages_state.items() if url in pages}
+
+    ns = "http://www.sitemaps.org/schemas/sitemap/0.9"
+    ET.register_namespace("", ns)
+    tree = ET.Element("{" + ns + "}urlset")
+    for url in sorted(pages):
         item = ET.SubElement(tree, "{" + ns + "}url")
         ET.SubElement(item, "{" + ns + "}loc").text = url
+        ET.SubElement(item, "{" + ns + "}lastmod").text = pages_state[url]["lastmod"]
     ET.ElementTree(tree).write(OUT / "sitemap.xml", encoding="utf-8", xml_declaration=True, default_namespace=ns)
     (OUT / "robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: " + BASE_URL + "/sitemap.xml\n", encoding="utf-8")
+
+    pending = sorted(set(state.get("pending", [])) | set(changed))
+    pending = [url for url in pending if url in pages]
+    if pending and IS_PROD and indexnow_ping(pending):
+        pending = []
+    INDEXNOW_STATE.write_text(json.dumps({"pages": pages_state, "pending": pending}, indent=1), encoding="utf-8")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -472,11 +583,11 @@ def build() -> None:
     render(OUT / "podcast" / "index.html", lang="en", active="podcast",
            title=PODCAST_STR["en"]["title"],
            description="A weekly AI digest as audio and text",
-           body=podcast_body("en"), alt_href="/ru/podcast/")
+           body=podcast_body("en"), alt_href="/ru/podcast/", main_entity=podcast_series("en"))
     render(OUT / "ru" / "podcast" / "index.html", lang="ru", active="podcast",
            title=PODCAST_STR["ru"]["title"],
            description="Еженедельный AI-дайджест голосом и текстом",
-           body=podcast_body("ru"), alt_href="/podcast/")
+           body=podcast_body("ru"), alt_href="/podcast/", main_entity=podcast_series("ru"))
     blog_pages()
     discovery_files()
     print(f"[site] Готово → {OUT}")

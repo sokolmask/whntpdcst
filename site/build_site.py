@@ -59,7 +59,7 @@ UMAMI_TAG = ('<script defer src="https://stats.simple-discipline.com/sd.js" '
 # Search console ownership tokens (meta-tag method); empty = tag not rendered.
 SITE_VERIFICATION = {
     "google-site-verification": "",
-    "yandex-verification": "",
+    "yandex-verification": "e5c9a6c20f6c2eb1",
     "msvalidate.01": "",
 }
 
